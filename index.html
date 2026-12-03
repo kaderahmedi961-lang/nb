@@ -160,8 +160,9 @@ const BREVET_CENTERS = {
   "Trarza": ["Centre Brevet Rosso — à compléter"]
 };
 /* ============================================================ */
-const EXAMS = { BEM: 'BEM', BAC: 'بكالوريا معلوماتي' };
-const examName = e => EXAMS[e] || e || '';
+let LANG = 'ar';                                   // الصفحات الداخلية دائماً بالعربية؛ index.html يغيّرها
+const L = (ar, fr) => LANG === 'fr' ? fr : ar;
+const examName = e => e === 'BAC' ? L('بكالوريا معلوماتي', 'Bac informatique') : (e || '');
 const geoSeries = () => FILIERES;
 const geoWilayas = (exam, serie) => exam === 'BEM' ? Object.keys(BREVET_CENTERS) : (serie && CENTERS[serie] ? Object.keys(CENTERS[serie]) : []);
 const geoCenters = (exam, serie, w) => exam === 'BEM' ? (BREVET_CENTERS[w] || []) : ((CENTERS[serie] || {})[w] || []);
@@ -207,90 +208,118 @@ async function rpc(name, args) {
 const errMsg = e => (e && (e.message || e.error_description)) || String(e);
 const statusBadge = s => s === 'approved' ? '<span class="badge">مقبول</span>' : s === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge y">قيد التحقق</span>';
 const fmtDate = d => d ? new Date(d).toLocaleString('ar-MR-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '';
-const place = r => [examName(r.exam), r.serie, r.wilaya, r.markaz, r.section ? 'قاعة ' + r.section : ''].filter(Boolean).join(' › ');
+const place = r => [examName(r.exam), r.serie, r.wilaya, r.markaz, r.section ? L('قاعة ', 'Salle ') + r.section : ''].filter(Boolean).join(' › ');
 
 try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { }
 
 </script>
 <script>
-/* ===== صفحة التلميذ ===== */
-const LS = 'nbrim_raqm';
-let timer = null, app;
+/* ===== صفحة التلميذ — عربي / Français ===== */
+const LS = 'nbrim_raqm', LSL = 'nbrim_lang';
+let timer = null, chatTimer = null, app, redraw = null;
+try { LANG = localStorage.getItem(LSL) === 'fr' ? 'fr' : 'ar'; } catch (e) { }
+
+const toLatin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const digits = s => toLatin(s).replace(/\D/g, '');
+const setDir = () => { document.documentElement.lang = LANG; document.documentElement.dir = LANG === 'fr' ? 'ltr' : 'rtl'; };
 
 function boot() {
   if (!initClient()) return;
-  document.body.innerHTML = headerHTML() + `<main class="wrap narrow" id="app"></main>`;
+  setDir();
+  document.body.innerHTML = headerHTML(`<button class="btn xs ghost" id="lg" style="background:transparent;color:#fff;border-color:#fff">${L('Français', 'العربية')}</button>`) + `<main class="wrap narrow" id="app"></main>`;
   app = $('#app');
+  $('#lg').onclick = switchLang;
+  if (LANG === 'fr') $$('.logo small').forEach(x => x.textContent = 'De votre numéro... à votre place');
   let saved = ''; try { saved = localStorage.getItem(LS) || ''; } catch (e) { }
   if (saved) check(saved, true); else chooseExam();
 }
-const show = h => { clearInterval(timer); clearInterval(chatTimer); app.innerHTML = h; window.scrollTo(0, 0); };
+function switchLang() {
+  LANG = LANG === 'fr' ? 'ar' : 'fr';
+  try { localStorage.setItem(LSL, LANG); } catch (e) { }
+  setDir();
+  $('#lg').textContent = L('Français', 'العربية');
+  $$('.logo small').forEach(x => x.textContent = L('من رقمك... إلى مقعدك', 'De votre numéro... à votre place'));
+  if (redraw) redraw();
+}
+const show = (h, again) => { clearInterval(timer); clearInterval(chatTimer); app.innerHTML = h; redraw = again || null; window.scrollTo(0, 0); };
 const saveId = v => { try { localStorage.setItem(LS, v); } catch (e) { } };
 function forget() { try { localStorage.removeItem(LS); } catch (e) { } chooseExam(); }
 
-/* 1) البداية: BEM أو بكالوريا معلوماتي */
+/* 1) البداية */
 function chooseExam() {
-  show(`<div class="card"><h1>أين مقعدك؟</h1><p class="mut" style="margin-top:4px">اختر امتحانك للبدء.</p>
+  show(`<div class="card"><h1>${L('أين مقعدك؟', 'Où est ma place ?')}</h1><p class="mut" style="margin-top:4px">${L('اختر امتحانك للبدء.', 'Choisissez votre examen pour commencer.')}</p>
   <div class="grid g2 keep" style="margin-top:16px">
     <button class="btn gold block" style="min-height:90px;font-size:20px" data-e="BEM">BEM</button>
-    <button class="btn block" style="min-height:90px;font-size:20px" data-e="BAC">بكالوريا معلوماتي</button>
+    <button class="btn block" style="min-height:90px;font-size:20px" data-e="BAC">${esc(examName('BAC'))}</button>
   </div>
-  <p class="center sm" style="margin-top:18px"><a href="#" id="has">سجّلت من قبل؟ تحقق من حالتي</a></p></div>`);
+  <p class="center sm" style="margin-top:18px"><a href="#" id="has">${L('سجّلت من قبل؟ تحقق من حالتي', 'Déjà inscrit ? Vérifier mon statut')}</a></p></div>`, chooseExam);
   $$('[data-e]').forEach(b => b.onclick = () => form(b.dataset.e, {}));
   $('#has').onclick = e => { e.preventDefault(); askId(); };
 }
 function askId(msg) {
-  show(`<div class="card"><h2>تحقق من حالة تسجيلك</h2>
-  <form id="f"><label>الرقم الوطني</label><input class="nni" id="n" type="text" inputmode="numeric" maxlength="20" required>
-  ${msg ? `<div class="err">${msg}</div>` : ''}<button class="btn block" style="margin-top:14px">متابعة</button></form>
-  <p class="center sm" style="margin-top:14px"><a href="#" id="bk">رجوع</a></p></div>`);
-  $('#f').onsubmit = e => { e.preventDefault(); check($('#n').value.replace(/\D/g, ''), false); };
+  show(`<div class="card"><h2>${L('تحقق من حالة تسجيلك', 'Vérifier l\'état de votre inscription')}</h2>
+  <form id="f"><label>${L('الرقم الوطني (10 أرقام)', 'Numéro national (10 chiffres)')}</label><input class="nni" id="n" type="text" inputmode="numeric" maxlength="10" required>
+  ${msg ? `<div class="err">${msg}</div>` : ''}<button class="btn block" style="margin-top:14px">${L('متابعة', 'Continuer')}</button></form>
+  <p class="center sm" style="margin-top:14px"><a href="#" id="bk">${L('رجوع', 'Retour')}</a></p></div>`, () => askId());
+  $('#f').onsubmit = e => {
+    e.preventDefault(); const v = digits($('#n').value);
+    if (!/^\d{10}$/.test(v)) return askId(L('الرقم الوطني يجب أن يتكون من 10 أرقام بالضبط.', 'Le numéro national doit contenir exactement 10 chiffres.'));
+    check(v, false);
+  };
   $('#bk').onclick = e => { e.preventDefault(); chooseExam(); };
 }
 
-/* 2) التسجيل: يختار ويكتب بنفسه */
+/* 2) التسجيل */
 function form(exam, pre) {
   pre = pre || {};
-  show(`<div class="card"><div class="badge y">${esc(examName(exam))}</div><h2 style="margin-top:6px">التسجيل</h2>
-  <form id="f">
-   ${exam === 'BAC' ? `<label>الشعبة</label><select id="serie" required>${optHTML(geoSeries(), '— اختر الشعبة —', pre.serie)}</select>` : ''}
-   <label>الولاية</label><select id="wilaya" required></select>
-   <label>المركز</label><select id="markaz" required></select>
-   <label>القاعة</label><input type="text" id="section" required maxlength="40" value="${esc(pre.section || '')}">
-   <label>رقمك</label><input type="text" id="numero" inputmode="numeric" required maxlength="12" dir="ltr" value="${pre.numero ?? ''}">
-   <label>الاسم الكامل</label><input type="text" id="ism" required maxlength="80" value="${esc(pre.ism || '')}">
-   <label>الرقم الوطني</label><input type="text" id="raqm" inputmode="numeric" required maxlength="20" dir="ltr" value="${esc(pre.raqm || '')}">
-   <div id="e"></div><button class="btn block" id="go" style="margin-top:16px">تسجيل</button>
-  </form><p class="center sm" style="margin-top:14px"><a href="#" id="bk">رجوع</a></p></div>`);
-  const S = () => $('#serie') ? $('#serie').value : null, W = $('#wilaya'), C = $('#markaz');
-  const fillW = () => { W.innerHTML = optHTML(geoWilayas(exam, S()), '— اختر الولاية —', pre.wilaya); fillC(); };
-  const fillC = () => { C.innerHTML = optHTML(geoCenters(exam, S(), W.value), '— اختر المركز —', pre.markaz); };
-  if ($('#serie')) $('#serie').onchange = () => { pre = { ...pre, wilaya: '', markaz: '' }; fillW(); };
-  W.onchange = () => { pre = { ...pre, markaz: '' }; fillC(); };
-  fillW();
-  $('#bk').onclick = e => { e.preventDefault(); chooseExam(); };
-  $('#f').onsubmit = async e => {
-    e.preventDefault();
-    const raqm = toLatin($('#raqm').value).replace(/\D/g, ''), numero = toLatin($('#numero').value).replace(/\D/g, '');
-    const err = m => { $('#e').innerHTML = `<div class="err">${m}</div>`; };
-    if (!/^\d{4,20}$/.test(raqm)) return err('الرقم الوطني غير صالح (أرقام فقط).');
-    if (!/^\d{1,12}$/.test(numero)) return err('رقمك غير صالح (أرقام فقط).');
-    const go = $('#go'); go.disabled = true; go.innerHTML = '<span class="spin"></span> جارٍ الإرسال...';
-    try {
-      const r = await rpc('reg_submit', { p_exam: exam, p_serie: S(), p_wilaya: W.value, p_markaz: C.value, p_section: $('#section').value, p_numero: numero, p_ism: $('#ism').value, p_raqm: raqm });
-      if (!r.ok) throw new Error(r.error === 'dup_numero' ? 'هذا الرقم مسجَّل مسبقاً في نفس القاعة. تأكد من رقمك.' : 'تأكد من تعبئة كل الحقول.');
-      saveId(raqm); check(raqm, false);
-    } catch (x) { err(esc(errMsg(x))); go.disabled = false; go.textContent = 'تسجيل'; }
+  const draw = () => {
+    show(`<div class="card"><div class="badge y">${esc(examName(exam))}</div><h2 style="margin-top:6px">${L('التسجيل', 'Inscription')}</h2>
+    <form id="f">
+     ${exam === 'BAC' ? `<label>${L('الشعبة', 'Série')}</label><select id="serie" required>${optHTML(geoSeries(), L('— اختر الشعبة —', '— Choisir la série —'), pre.serie)}</select>` : ''}
+     <label>${L('الولاية', 'Wilaya')}</label><select id="wilaya" required></select>
+     <label>${L('المركز', 'Centre')}</label><select id="markaz" required></select>
+     <label>${L('القاعة', 'Salle')} <span class="mut sm">${L('(رقمان، يبدأ بـ 1، مثال: 12)', '(2 chiffres, commence par 1, ex : 12)')}</span></label>
+     <input type="text" id="section" inputmode="numeric" required maxlength="2" pattern="1[0-9]" dir="ltr" value="${esc(pre.section || '')}">
+     <label>${L('رقمك', 'Votre numéro')}</label><input type="text" id="numero" inputmode="numeric" required maxlength="12" dir="ltr" value="${pre.numero ?? ''}">
+     <label>${L('الاسم الكامل', 'Nom complet')}</label><input type="text" id="ism" required maxlength="80" value="${esc(pre.ism || '')}">
+     <label>${L('الرقم الوطني', 'Numéro national')} <span class="mut sm">${L('(10 أرقام بالضبط)', '(exactement 10 chiffres)')}</span></label><input type="text" id="raqm" inputmode="numeric" required maxlength="10" pattern="[0-9]{10}" dir="ltr" value="${esc(pre.raqm || '')}">
+     <div id="e"></div><button class="btn block" id="go" style="margin-top:16px">${L('تسجيل', 'S\'inscrire')}</button>
+    </form><p class="center sm" style="margin-top:14px"><a href="#" id="bk">${L('رجوع', 'Retour')}</a></p></div>`, () => { grab(); draw(); });
+    const S = () => $('#serie') ? $('#serie').value : null, W = $('#wilaya'), C = $('#markaz');
+    const fillW = () => { W.innerHTML = optHTML(geoWilayas(exam, S()), L('— اختر الولاية —', '— Choisir la wilaya —'), pre.wilaya); fillC(); };
+    const fillC = () => { C.innerHTML = optHTML(geoCenters(exam, S(), W.value), L('— اختر المركز —', '— Choisir le centre —'), pre.markaz); };
+    if ($('#serie')) $('#serie').onchange = () => { pre = { ...pre, serie: S(), wilaya: '', markaz: '' }; fillW(); };
+    W.onchange = () => { pre = { ...pre, wilaya: W.value, markaz: '' }; fillC(); };
+    fillW();
+    $('#bk').onclick = e => { e.preventDefault(); chooseExam(); };
+    $('#f').onsubmit = async e => {
+      e.preventDefault();
+      const raqm = digits($('#raqm').value), numero = digits($('#numero').value), room = digits($('#section').value);
+      const err = m => { $('#e').innerHTML = `<div class="err">${m}</div>`; };
+      if (!/^\d{10}$/.test(raqm)) return err(L('الرقم الوطني يجب أن يتكون من 10 أرقام بالضبط.', 'Le numéro national doit contenir exactement 10 chiffres.'));
+      if (!/^1\d$/.test(room)) return err(L('رقم القاعة رقمان ويبدأ بـ 1 (من 10 إلى 19).', 'Le numéro de salle doit avoir 2 chiffres et commencer par 1 (de 10 à 19).'));
+      if (!/^\d{1,12}$/.test(numero)) return err(L('رقمك غير صالح (أرقام فقط).', 'Votre numéro est invalide (chiffres uniquement).'));
+      const go = $('#go'); go.disabled = true; go.innerHTML = '<span class="spin"></span> ' + L('جارٍ الإرسال...', 'Envoi...');
+      try {
+        const r = await rpc('reg_submit', { p_exam: exam, p_serie: S(), p_wilaya: W.value, p_markaz: C.value, p_section: room, p_numero: numero, p_ism: $('#ism').value, p_raqm: raqm });
+        if (!r.ok) throw new Error(r.error === 'dup_numero' ? L('هذا الرقم مسجَّل مسبقاً في نفس القاعة. تأكد من رقمك.', 'Ce numéro est déjà inscrit dans cette salle. Vérifiez votre numéro.') : L('تأكد من تعبئة كل الحقول بشكل صحيح.', 'Veuillez remplir correctement tous les champs.'));
+        saveId(raqm); check(raqm, false);
+      } catch (x) { err(esc(errMsg(x))); go.disabled = false; go.textContent = L('تسجيل', 'S\'inscrire'); }
+    };
   };
+  const grab = () => { // حفظ ما كُتب قبل تغيير اللغة
+    const v = id => { const el = $('#' + id); return el ? el.value : undefined; };
+    pre = { ...pre, serie: v('serie') ?? pre.serie, wilaya: v('wilaya') || pre.wilaya, markaz: v('markaz') || pre.markaz, section: v('section') ?? pre.section, numero: v('numero') ?? pre.numero, ism: v('ism') ?? pre.ism, raqm: v('raqm') ?? pre.raqm };
+  };
+  draw();
 }
-const toLatin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 
-/* التوجيه حسب الحالة: pending ← صفحة التحقق، approved ← اللائحة، rejected ← إعادة التسجيل */
+/* التوجيه حسب الحالة */
 async function check(raqm, silent) {
   show(`<div class="center" style="padding:50px"><span class="spin"></span></div>`);
   try {
     const st = await rpc('reg_status', { p_raqm: raqm });
-    if (!st.found) { if (!silent) return askId('لا يوجد تسجيل بهذا الرقم الوطني.'); return forget(); }
+    if (!st.found) { if (!silent) return askId(L('لا يوجد تسجيل بهذا الرقم الوطني.', 'Aucune inscription avec ce numéro national.')); return forget(); }
     saveId(raqm); route(raqm, st);
   } catch (e) { silent ? chooseExam() : toast(errMsg(e), true); if (!silent) askId(); }
 }
@@ -301,8 +330,7 @@ function route(raqm, st) {
   return pending(raqm, st);
 }
 
-
-/* 3) رفع صورة الاستدعاء وصورة الوجه */
+/* 3) رفع صورة الاستدعاء فقط */
 function compress(file, max = 1600, q = .82) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
@@ -311,116 +339,101 @@ function compress(file, max = 1600, q = .82) {
       const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      c.toBlob(b => b ? res(b) : rej(new Error('تعذر معالجة الصورة')), 'image/jpeg', q);
+      c.toBlob(b => b ? res(b) : rej(new Error(L('تعذر معالجة الصورة', 'Impossible de traiter l\'image'))), 'image/jpeg', q);
     };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('الملف ليس صورة صالحة')); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('الملف ليس صورة صالحة', 'Le fichier n\'est pas une image valide'))); };
     img.src = url;
   });
 }
 const rnd = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 function photos(raqm, st) {
-  show(`<div class="card"><h2>خطوة أخيرة: إثبات الهوية</h2>
+  show(`<div class="card"><h2>${L('خطوة أخيرة: صورة الاستدعاء', 'Dernière étape : photo de la convocation')}</h2>
   <p class="mut sm" style="margin:4px 0 0">${esc(st.ism)} · <span dir="ltr">${esc(raqm)}</span></p>
-  <div class="okb" style="margin-top:12px">🔒 <b>صورك في أمان.</b> نحن هنا لمساعدتك، ونطلب الصور فقط للتأكد من هويتك ومنع الاحتيال والأشخاص غير الحقيقيين. لا تظهر صورك لأي تلميذ آخر ولا تُستعمل لأي غرض آخر.</div>
+  <div class="okb" style="margin-top:12px">🔒 ${L('<b>صورتك في أمان.</b> نحن هنا لمساعدتك، ونطلب الصورة فقط للتأكد من هويتك ومنع الاحتيال والأشخاص غير الحقيقيين. لا تظهر لأي تلميذ آخر ولا تُستعمل لأي غرض آخر.',
+    '<b>Votre image est en sécurité.</b> Nous sommes là pour vous aider ; nous demandons cette image uniquement pour vérifier votre identité et éviter les fraudes et les faux profils. Elle n\'est visible par aucun autre élève et n\'est utilisée à aucune autre fin.')}</div>
   <form id="f">
-   <label>1) صورة الاستدعاء <span class="mut sm">(يجب أن يظهر فيها رقمك الوطني بوضوح)</span></label>
+   <label>${L('صورة الاستدعاء', 'Photo de la convocation')} <span class="mut sm">${L('(يجب أن يظهر فيها رقمك الوطني بوضوح)', '(votre numéro national doit y être bien visible)')}</span></label>
    <input type="file" id="f1" accept="image/*" required>
-   <img id="p1" class="hide" alt="" style="width:100%;max-height:260px;object-fit:contain;border-radius:12px;margin-top:8px;border:1px solid var(--line)">
-   <label>2) صورتك الشخصية (سيلفي بوجه واضح)</label>
-   <input type="file" id="f2" accept="image/*" capture="user" required>
-   <img id="p2" class="hide" alt="" style="width:100%;max-height:260px;object-fit:contain;border-radius:12px;margin-top:8px;border:1px solid var(--line)">
+   <img id="p1" class="hide" alt="" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px;margin-top:8px;border:1px solid var(--line)">
    <div id="e"></div>
-   <button class="btn block" id="go" style="margin-top:16px">إرسال الصور</button>
-  </form><p class="center sm" style="margin-top:14px"><a href="#" id="chg">تغيير الرقم</a></p></div>`);
+   <button class="btn block" id="go" style="margin-top:16px">${L('إرسال صورة الاستدعاء', 'Envoyer la convocation')}</button>
+  </form><p class="center sm" style="margin-top:14px"><a href="#" id="chg">${L('تغيير الرقم', 'Changer de numéro')}</a></p></div>`, () => photos(raqm, st));
   $('#chg').onclick = e => { e.preventDefault(); forget(); };
-  [['f1', 'p1'], ['f2', 'p2']].forEach(([a, b]) => $('#' + a).onchange = () => {
-    const f = $('#' + a).files[0], im = $('#' + b);
-    if (f) { im.src = URL.createObjectURL(f); im.classList.remove('hide'); }
-  });
+  $('#f1').onchange = () => { const f = $('#f1').files[0], im = $('#p1'); if (f) { im.src = URL.createObjectURL(f); im.classList.remove('hide'); } };
   $('#f').onsubmit = async e => {
     e.preventDefault();
-    const go = $('#go'); go.disabled = true; go.innerHTML = '<span class="spin"></span> جارٍ الرفع...'; $('#e').innerHTML = '';
+    const go = $('#go'); go.disabled = true; go.innerHTML = '<span class="spin"></span> ' + L('جارٍ الرفع...', 'Envoi...'); $('#e').innerHTML = '';
     try {
-      const [b1, b2] = await Promise.all([compress($('#f1').files[0]), compress($('#f2').files[0])]);
-      const base = `requests/${rnd()}`, p1 = `${base}/istid3a.jpg`, p2 = `${base}/selfie.jpg`;
-      for (const [p, b] of [[p1, b1], [p2, b2]]) {
-        const { error } = await sb.storage.from('documents').upload(p, b, { contentType: 'image/jpeg', upsert: false });
-        if (error) throw error;
-      }
-      const r = await rpc('reg_photos', { p_raqm: raqm, p_istid3a: p1, p_selfie: p2 });
-      if (!r.ok) throw new Error('تعذر حفظ الصور، أعد المحاولة.');
+      const b1 = await compress($('#f1').files[0]), p1 = `requests/${rnd()}/istid3a.jpg`;
+      const { error } = await sb.storage.from('documents').upload(p1, b1, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      const r = await rpc('reg_photos', { p_raqm: raqm, p_istid3a: p1 });
+      if (!r.ok) throw new Error(L('تعذر حفظ الصورة، أعد المحاولة.', 'Impossible d\'enregistrer l\'image, réessayez.'));
       check(raqm, false);
-    } catch (x) { $('#e').innerHTML = `<div class="err">${esc(errMsg(x))}</div>`; go.disabled = false; go.textContent = 'إرسال الصور'; }
+    } catch (x) { $('#e').innerHTML = `<div class="err">${esc(errMsg(x))}</div>`; go.disabled = false; go.textContent = L('إرسال صورة الاستدعاء', 'Envoyer la convocation'); }
   };
 }
 
-/* 4) في انتظار التحقق — يبقى هنا حتى يوافق المشرف */
+/* 4) في انتظار التحقق */
 function pending(raqm, st) {
   show(`<div class="card center"><div style="font-size:54px;line-height:1">⏳</div>
-  <h2 style="margin-top:8px">قيد التحقق</h2>
-  <p class="mut" style="margin:8px 0 14px">استلمنا بياناتك وصورك وهي الآن قيد التحقق من المشرف.<br>لن تظهر لك اللائحة إلا بعد الموافقة. يمكنك إغلاق الصفحة والعودة بنفس رقمك الوطني.</p>
-  <div class="card" style="text-align:right;background:var(--gs);box-shadow:none"><b>${esc(st.ism)}</b><br><span class="sm mut">${esc(place(st))} · رقم <span dir="ltr">${esc(st.numero)}</span></span></div>
-  <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" id="re">تحديث الحالة</button><button class="btn ghost" id="chg">تغيير الرقم</button></div></div>`);
+  <h2 style="margin-top:8px">${L('قيد التحقق', 'En cours de vérification')}</h2>
+  <p class="mut" style="margin:8px 0 14px">${L('استلمنا بياناتك وصورة الاستدعاء وهي الآن قيد التحقق من المشرف.<br>لن تظهر لك اللائحة إلا بعد الموافقة. يمكنك إغلاق الصفحة والعودة بنفس رقمك الوطني.',
+    'Nous avons bien reçu vos informations et votre convocation ; elles sont en cours de vérification par le superviseur.<br>La liste ne s\'affichera qu\'après validation. Vous pouvez fermer la page et revenir avec le même numéro national.')}</p>
+  <div class="card" style="text-align:start;background:var(--gs);box-shadow:none"><b>${esc(st.ism)}</b><br><span class="sm mut">${esc(place(st))} · ${L('رقم', 'n°')} <span dir="ltr">${esc(st.numero)}</span></span></div>
+  <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" id="re">${L('تحديث الحالة', 'Actualiser')}</button><button class="btn ghost" id="chg">${L('تغيير الرقم', 'Changer de numéro')}</button></div></div>`, () => pending(raqm, st));
   $('#chg').onclick = forget;
   const poll = async manual => {
     try {
       const s = await rpc('reg_status', { p_raqm: raqm });
-      if (s.found && (s.status !== 'pending')) return route(raqm, s);
-      if (manual) toast('ما زال قيد التحقق');
-    } catch (e) { if (manual) toast('تعذر الاتصال', true); }
+      if (s.found && s.status !== 'pending') return route(raqm, s);
+      if (manual) toast(L('ما زال قيد التحقق', 'Toujours en cours de vérification'));
+    } catch (e) { if (manual) toast(L('تعذر الاتصال', 'Connexion impossible'), true); }
   };
   $('#re').onclick = () => poll(true);
   timer = setInterval(poll, 15000);
 }
 
 function rejected(raqm, st) {
-  show(`<div class="card center"><div style="font-size:50px;line-height:1">✖</div><h2 style="margin-top:8px">لم تتم الموافقة على تسجيلك</h2>
-  ${st.reason ? `<div class="err" style="text-align:right">السبب: ${esc(st.reason)}</div>` : ''}
-  <p class="mut" style="margin:8px 0 14px">صحّح بياناتك وأعد التسجيل.</p>
-  <button class="btn" id="redo">تعديل وإعادة التسجيل</button> <button class="btn ghost" id="chg">تغيير الرقم</button></div>`);
+  show(`<div class="card center"><div style="font-size:50px;line-height:1">✖</div><h2 style="margin-top:8px">${L('لم تتم الموافقة على تسجيلك', 'Votre inscription n\'a pas été validée')}</h2>
+  ${st.reason ? `<div class="err" style="text-align:start">${L('السبب', 'Motif')} : ${esc(st.reason)}</div>` : ''}
+  <p class="mut" style="margin:8px 0 14px">${L('صحّح بياناتك وأعد التسجيل.', 'Corrigez vos informations et inscrivez-vous à nouveau.')}</p>
+  <button class="btn" id="redo">${L('تعديل وإعادة التسجيل', 'Modifier et se réinscrire')}</button> <button class="btn ghost" id="chg">${L('تغيير الرقم', 'Changer de numéro')}</button></div>`, () => rejected(raqm, st));
   $('#redo').onclick = () => form(st.exam, { serie: st.serie, wilaya: st.wilaya, markaz: st.markaz, section: st.section, numero: st.numero, ism: st.ism, raqm });
   $('#chg').onclick = forget;
 }
 
-/* 5) اللائحة: قاعته فقط، مرتبة من الرقم (الأكبر فوق)، تُحسب عند كل عرض */
-let chatTimer = null;
+/* 5) لائحة القاعة + الدردشة */
 function listView(raqm, st) {
-  clearInterval(timer); clearInterval(chatTimer);
-  app.innerHTML = `<div class="card" id="top"></div>
-  <div class="card"><h3>لائحة القاعة <span class="mut sm" id="cnt"></span></h3><div id="lst"></div>
-   <p class="mut sm" style="margin-top:8px">الترتيب يتحدّث تلقائياً كلما سجّل أشخاص جدد.</p></div>
-  <div class="card"><h3>💬 دردشة القاعة</h3>
-   <p class="mut sm" style="margin:-4px 0 8px">لأعضاء قاعتك المقبولين فقط. التزم بالاحترام.</p>
+  let cur = st;
+  const shell = () => `<div class="card" id="top"></div>
+  <div class="card"><h3>${L('لائحة القاعة', 'Liste de la salle')} <span class="mut sm" id="cnt"></span></h3><div id="lst"></div>
+   <p class="mut sm" style="margin-top:8px">${L('الترتيب يتحدّث تلقائياً كلما سجّل أشخاص جدد.', 'Le classement se met à jour automatiquement à chaque nouvelle inscription.')}</p></div>
+  <div class="card"><h3>💬 ${L('دردشة القاعة', 'Discussion de la salle')}</h3>
+   <p class="mut sm" style="margin:-4px 0 8px">${L('لأعضاء قاعتك المقبولين فقط. التزم بالاحترام.', 'Réservée aux membres validés de votre salle. Restez respectueux.')}</p>
    <div id="msgs" style="height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:10px;background:#fafcfb;display:flex;flex-direction:column;gap:8px"></div>
-   <form id="cf" style="display:flex;gap:8px;margin-top:10px"><input type="text" id="cb" maxlength="500" placeholder="اكتب رسالة..." autocomplete="off" style="flex:1"><button class="btn" id="cs">إرسال</button></form></div>
-  <div class="center" style="margin-top:16px"><button class="btn ghost" id="chg">تغيير الرقم</button></div>`;
-  $('#chg').onclick = () => { clearInterval(chatTimer); forget(); };
+   <form id="cf" style="display:flex;gap:8px;margin-top:10px"><input type="text" id="cb" maxlength="500" placeholder="${L('اكتب رسالة...', 'Écrire un message...')}" autocomplete="off" style="flex:1"><button class="btn" id="cs">${L('إرسال', 'Envoyer')}</button></form></div>
+  <div class="center" style="margin-top:16px"><button class="btn ghost" id="chg">${L('تغيير الرقم', 'Changer de numéro')}</button></div>`;
   const draw = s => {
-    $('#top').innerHTML = `<div class="badge">✔ تمت الموافقة</div><h1 style="margin:8px 0 2px">${esc(s.ism)}</h1>
+    cur = s;
+    $('#top').innerHTML = `<div class="badge">✔ ${L('تمت الموافقة', 'Validé')}</div><h1 style="margin:8px 0 2px">${esc(s.ism)}</h1>
     <p class="mut sm">${esc(place(s))}</p>
     <div class="grid g2 keep" style="margin-top:12px;gap:10px">
-      <div class="card" style="padding:12px;background:var(--y);border-color:#2a2100"><div class="sm" style="color:#5a4400">مكانك في اللائحة</div><b style="font-size:24px">${s.rank}</b> <span class="sm">من ${s.total}</span></div>
-      <div class="card" style="padding:12px"><div class="mut sm">رقمك</div><b style="font-size:24px" dir="ltr">${esc(s.numero)}</b></div></div>`;
+      <div class="card" style="padding:12px;background:var(--y);border-color:#2a2100"><div class="sm" style="color:#5a4400">${L('مكانك في اللائحة', 'Votre place dans la liste')}</div><b style="font-size:24px">${s.rank}</b> <span class="sm">${L('من', 'sur')} ${s.total}</span></div>
+      <div class="card" style="padding:12px"><div class="mut sm">${L('رقمك', 'Votre numéro')}</div><b style="font-size:24px" dir="ltr">${esc(s.numero)}</b></div></div>`;
     $('#cnt').textContent = `(${s.total})`;
-    $('#lst').innerHTML = `<div class="scroll"><table class="tbl"><thead><tr><th>المكان</th><th>الرقم</th><th>الاسم</th></tr></thead><tbody>
-     ${s.list.map(r => `<tr id="${r.me ? 'me' : ''}" style="${r.me ? 'background:var(--y);font-weight:800' : ''}"><td>${r.rank}</td><td dir="ltr" style="text-align:right">${esc(r.numero)}</td><td>${esc(r.ism)}</td></tr>`).join('')}
+    $('#lst').innerHTML = `<div class="scroll"><table class="tbl"><thead><tr><th>${L('المكان', 'Rang')}</th><th>${L('الرقم', 'Numéro')}</th><th>${L('الاسم', 'Nom')}</th></tr></thead><tbody>
+     ${s.list.map(r => `<tr id="${r.me ? 'me' : ''}" style="${r.me ? 'background:var(--y);font-weight:800' : ''}"><td>${r.rank}</td><td dir="ltr" style="text-align:start">${esc(r.numero)}</td><td>${esc(r.ism)}</td></tr>`).join('')}
      </tbody></table></div>`;
   };
-  draw(st);
-  const m = $('#me'); if (m) setTimeout(() => m.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
-  timer = setInterval(async () => {
-    try { const s = await rpc('reg_status', { p_raqm: raqm }); if (s.found && s.status === 'approved') draw(s); else if (s.found) { clearInterval(chatTimer); route(raqm, s); } } catch (e) { }
-  }, 20000);
-
-  /* ---- الدردشة ---- */
   let last = 0, first = true;
   const hhmm = d => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const pull = async () => {
     try {
       const r = await rpc('chat_list', { p_raqm: raqm, p_after: last });
       if (!r.ok) { clearInterval(chatTimer); return; }
-      if (!r.messages.length) { if (first) $('#msgs').innerHTML = '<p id="nomsg" class="mut sm center" style="margin:auto">لا توجد رسائل بعد. ابدأ المحادثة 👋</p>'; first = false; return; }
+      if (!r.messages.length) { if (first) $('#msgs').innerHTML = `<p id="nomsg" class="mut sm center" style="margin:auto">${L('لا توجد رسائل بعد. ابدأ المحادثة 👋', 'Aucun message pour le moment. Lancez la conversation 👋')}</p>`; first = false; return; }
       const box = $('#msgs'), near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
       const nm = $('#nomsg'); if (nm) nm.remove();
       first = false;
@@ -428,24 +441,34 @@ function listView(raqm, st) {
         last = Math.max(last, x.id);
         const d = document.createElement('div');
         d.style.cssText = `max-width:85%;padding:7px 11px;border-radius:12px;align-self:${x.mine ? 'flex-start' : 'flex-end'};background:${x.mine ? 'var(--gs)' : '#fff'};border:1px solid ${x.mine ? '#b9dcc6' : 'var(--line)'}`;
-        d.innerHTML = `<div class="sm" style="font-weight:800;color:var(--g2)">${x.mine ? 'أنت' : esc(x.ism)} <span class="mut" style="font-weight:400">· ${hhmm(x.at)}</span></div><div style="white-space:pre-wrap;word-break:break-word">${esc(x.body)}</div>`;
+        d.innerHTML = `<div class="sm" style="font-weight:800;color:var(--g2)">${x.mine ? L('أنت', 'Vous') : esc(x.ism)} <span class="mut" style="font-weight:400">· ${hhmm(x.at)}</span></div><div style="white-space:pre-wrap;word-break:break-word">${esc(x.body)}</div>`;
         box.appendChild(d);
       });
       if (near || box.children.length === r.messages.length) box.scrollTop = box.scrollHeight;
     } catch (e) { }
   };
-  $('#cf').onsubmit = async e => {
-    e.preventDefault();
-    const inp = $('#cb'), body = inp.value.trim(); if (!body) return;
-    const btn = $('#cs'); btn.disabled = true;
-    try {
-      const r = await rpc('chat_send', { p_raqm: raqm, p_body: body });
-      if (r.ok) { inp.value = ''; await pull(); $('#msgs').scrollTop = $('#msgs').scrollHeight; }
-      else toast(r.error === 'slow' ? 'أبطئ قليلاً' : 'تعذر إرسال الرسالة', true);
-    } catch (x) { toast(errMsg(x), true); }
-    btn.disabled = false; inp.focus();
+  const mount = () => {
+    app.innerHTML = shell(); clearInterval(chatTimer); last = 0; first = true;
+    $('#chg').onclick = () => { clearInterval(chatTimer); forget(); };
+    draw(cur);
+    $('#cf').onsubmit = async e => {
+      e.preventDefault();
+      const inp = $('#cb'), body = inp.value.trim(); if (!body) return;
+      const btn = $('#cs'); btn.disabled = true;
+      try {
+        const r = await rpc('chat_send', { p_raqm: raqm, p_body: body });
+        if (r.ok) { inp.value = ''; await pull(); $('#msgs').scrollTop = $('#msgs').scrollHeight; }
+        else toast(r.error === 'slow' ? L('أبطئ قليلاً', 'Doucement') : L('تعذر إرسال الرسالة', 'Impossible d\'envoyer le message'), true);
+      } catch (x) { toast(errMsg(x), true); }
+      btn.disabled = false; inp.focus();
+    };
+    pull(); chatTimer = setInterval(pull, 4000);
   };
-  pull(); chatTimer = setInterval(pull, 4000);
+  show('', mount); mount();
+  const m = $('#me'); if (m) setTimeout(() => m.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+  timer = setInterval(async () => {
+    try { const s = await rpc('reg_status', { p_raqm: raqm }); if (s.found && s.status === 'approved') draw(s); else if (s.found) { clearInterval(chatTimer); route(raqm, s); } } catch (e) { }
+  }, 20000);
 }
 
 boot();

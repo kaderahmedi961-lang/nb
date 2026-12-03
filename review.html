@@ -168,8 +168,9 @@ const BREVET_CENTERS = {
   "Trarza": ["Centre Brevet Rosso — à compléter"]
 };
 /* ============================================================ */
-const EXAMS = { BEM: 'BEM', BAC: 'بكالوريا معلوماتي' };
-const examName = e => EXAMS[e] || e || '';
+let LANG = 'ar';                                   // الصفحات الداخلية دائماً بالعربية؛ index.html يغيّرها
+const L = (ar, fr) => LANG === 'fr' ? fr : ar;
+const examName = e => e === 'BAC' ? L('بكالوريا معلوماتي', 'Bac informatique') : (e || '');
 const geoSeries = () => FILIERES;
 const geoWilayas = (exam, serie) => exam === 'BEM' ? Object.keys(BREVET_CENTERS) : (serie && CENTERS[serie] ? Object.keys(CENTERS[serie]) : []);
 const geoCenters = (exam, serie, w) => exam === 'BEM' ? (BREVET_CENTERS[w] || []) : ((CENTERS[serie] || {})[w] || []);
@@ -215,7 +216,7 @@ async function rpc(name, args) {
 const errMsg = e => (e && (e.message || e.error_description)) || String(e);
 const statusBadge = s => s === 'approved' ? '<span class="badge">مقبول</span>' : s === 'rejected' ? '<span class="badge r">مرفوض</span>' : '<span class="badge y">قيد التحقق</span>';
 const fmtDate = d => d ? new Date(d).toLocaleString('ar-MR-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '';
-const place = r => [examName(r.exam), r.serie, r.wilaya, r.markaz, r.section ? 'قاعة ' + r.section : ''].filter(Boolean).join(' › ');
+const place = r => [examName(r.exam), r.serie, r.wilaya, r.markaz, r.section ? L('قاعة ', 'Salle ') + r.section : ''].filter(Boolean).join(' › ');
 
 try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { }
 
@@ -248,23 +249,21 @@ async function openReq(id, btn) {
   const r = items.find(x => x.id === id); if (!r) return;
   btn.disabled = true;
   try {
-    const { data: urls, error } = await sb.storage.from('documents').createSignedUrls([r.istid3a_path, r.selfie_path], 900);
+    const { data: urls, error } = await sb.storage.from('documents').createSignedUrls([r.istid3a_path], 900);
     if (error) throw error;
     current = id;
     $('#list').classList.add('hide'); const d = $('#detail'); d.classList.remove('hide');
     d.innerHTML = `<button class="btn xs ghost" id="back">← رجوع للقائمة</button>
-    <div class="grid g3" style="margin-top:12px;align-items:start">
+    <div class="grid g2" style="margin-top:12px;align-items:start">
       <div class="ph"><h4>صورة الاستدعاء</h4><img id="i1" alt="صورة الاستدعاء" src="${esc(urls[0].signedUrl)}"></div>
-      <div class="ph"><h4>الصورة الشخصية</h4><img id="i2" alt="الصورة الشخصية" src="${esc(urls[1].signedUrl)}"></div>
       <div class="card"><div class="mut sm center">الرقم الوطني المُدخل</div><div class="big">${esc(r.raqm_watani)}</div>
         <p class="center"><b>${esc(r.ism)}</b></p>
         <p class="center sm mut">${esc(place(r))}</p><p class="center sm">رقمه: <b dir="ltr">${esc(r.numero)}</b></p>
-        <p class="mut sm center" style="margin-top:8px">قارن الرقم الوطني بالاستدعاء، وتأكد أن الوجه حقيقي وواضح.</p></div>
+        <p class="mut sm center" style="margin-top:8px">قارن الرقم الوطني بالاستدعاء، وتأكد أن الصورة حقيقية وواضحة.</p></div>
     </div>
     <div class="dec"><button class="btn" id="ok">✔ قبول</button><button class="btn red" id="no">✖ رفض</button></div>`;
     $('#back').onclick = closeReq;
     $('#i1').onclick = () => window.open(urls[0].signedUrl, '_blank');
-    $('#i2').onclick = () => window.open(urls[1].signedUrl, '_blank');
     $('#ok').onclick = () => decide('approved');
     $('#no').onclick = () => { const s = prompt('سبب الرفض (يظهر للتلميذ):', 'الصورة غير واضحة أو الرقم الوطني غير مطابق'); if (s !== null) decide('rejected', s); };
     window.scrollTo(0, 0);

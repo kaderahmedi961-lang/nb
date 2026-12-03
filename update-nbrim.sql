@@ -67,6 +67,7 @@ alter table public.students enable row level security;
 drop policy if exists open_all on public.students;
 
 -- 3) حذف دوال النموذج القديم
+drop function if exists public.reg_photos(text, text, text)                cascade;
 drop function if exists public.assign_students(uuid, jsonb)                cascade;
 drop function if exists public.student_status(text)                        cascade;
 drop function if exists public.student_submit(text, text, text)            cascade;
@@ -89,8 +90,8 @@ declare
   s public.students%rowtype;
 begin
   if p_exam is null or p_exam not in ('BEM','BAC')
-     or v_raqm !~ '^[0-9]{4,20}$' or v_num !~ '^[0-9]{1,12}$'
-     or v_ism = '' or v_sec = ''
+     or v_raqm !~ '^[0-9]{10}$' or v_num !~ '^[0-9]{1,12}$' or v_sec !~ '^1[0-9]$'
+     or v_ism = ''
      or btrim(coalesce(p_wilaya,'')) = '' or btrim(coalesce(p_markaz,'')) = ''
      or (p_exam = 'BAC' and v_ser is null) then
     return jsonb_build_object('ok', false, 'error', 'invalid');
@@ -132,7 +133,7 @@ begin
       'reason', case when s.status = 'rejected' then s.reject_reason end,
       'exam', s.exam, 'serie', s.serie, 'wilaya', s.wilaya, 'markaz', s.markaz,
       'section', s.section, 'numero', s.numero, 'ism', s.ism,
-      'has_photos', (s.istid3a_path is not null and s.selfie_path is not null));
+      'has_photos', (s.istid3a_path is not null));
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object('rank', x.rk, 'ism', x.ism, 'numero', x.numero, 'me', x.me) order by x.rk), '[]'::jsonb)
@@ -152,19 +153,18 @@ begin
     'rank', v_rank, 'total', jsonb_array_length(v_list), 'list', v_list);
 end $$;
 
--- رفع الصور: تُحفظ مساراتها فقط، والتلميذ يرفعها لمجلد عشوائي غير قابل للتخمين
-create or replace function public.reg_photos(p_raqm text, p_istid3a text, p_selfie text)
+-- رفع صورة الاستدعاء فقط: يُحفظ مسارها، والتلميذ يرفعها لمجلد عشوائي غير قابل للتخمين
+create or replace function public.reg_photos(p_raqm text, p_istid3a text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v text := regexp_replace(coalesce(p_raqm,''), '\s', '', 'g'); s public.students%rowtype;
 begin
   select * into s from public.students where raqm_watani = v;
   if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if s.status <> 'pending' then return jsonb_build_object('ok', true, 'status', s.status); end if;
-  if p_istid3a is null or p_selfie is null
-     or p_istid3a !~ '^requests/[a-f0-9]{16,64}/[a-z0-9._-]+$' or p_selfie !~ '^requests/[a-f0-9]{16,64}/[a-z0-9._-]+$' then
+  if p_istid3a is null or p_istid3a !~ '^requests/[a-f0-9]{16,64}/[a-z0-9._-]+$' then
     return jsonb_build_object('ok', false, 'error', 'bad_files');
   end if;
-  update public.students set istid3a_path = p_istid3a, selfie_path = p_selfie where id = s.id;
+  update public.students set istid3a_path = p_istid3a where id = s.id;
   return jsonb_build_object('ok', true, 'status', 'pending');
 end $$;
 
@@ -172,8 +172,8 @@ end $$;
 create or replace function public.sup_pending()
 returns jsonb language sql security definer set search_path = public as $$
   select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at), '[]'::jsonb)
-  from (select id, exam, serie, wilaya, markaz, section, numero, ism, raqm_watani, created_at, istid3a_path, selfie_path
-        from public.students where status = 'pending' and istid3a_path is not null and selfie_path is not null) x
+  from (select id, exam, serie, wilaya, markaz, section, numero, ism, raqm_watani, created_at, istid3a_path
+        from public.students where status = 'pending' and istid3a_path is not null) x
 $$;
 
 create or replace function public.sup_decide(p_id uuid, p_status text, p_reason text default null)
@@ -243,6 +243,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   if p_status is not null and p_status not in ('pending','approved','rejected') then raise exception 'حالة غير صالحة'; end if;
   if p_numero is not null and p_numero !~ '^[0-9]{1,12}$' then return jsonb_build_object('ok', false, 'error', 'invalid'); end if;
+  if nullif(btrim(p_section),'') is not null and btrim(p_section) !~ '^1[0-9]$' then return jsonb_build_object('ok', false, 'error', 'invalid'); end if;
   update public.students set
     ism     = coalesce(nullif(btrim(p_ism),''), ism),
     numero  = coalesce(p_numero::bigint, numero),
