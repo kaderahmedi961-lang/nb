@@ -222,7 +222,7 @@ try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) 
 
 </script>
 <script>
-/* ===== صفحة المشرف: الصور + البيانات ← قبول / رفض ===== */
+/* ===== صفحة المشرف: البيانات ← قبول / رفض ===== */
 let current = null, busy = false;
 (async () => {
   await null;
@@ -249,23 +249,19 @@ async function openReq(id, btn) {
   const r = items.find(x => x.id === id); if (!r) return;
   btn.disabled = true;
   try {
-    const { data: urls, error } = await sb.storage.from('documents').createSignedUrls([r.istid3a_path], 900);
-    if (error) throw error;
     current = id;
     $('#list').classList.add('hide'); const d = $('#detail'); d.classList.remove('hide');
     d.innerHTML = `<button class="btn xs ghost" id="back">← رجوع للقائمة</button>
-    <div class="grid g2" style="margin-top:12px;align-items:start">
-      <div class="ph"><h4>صورة الاستدعاء</h4><img id="i1" alt="صورة الاستدعاء" src="${esc(urls[0].signedUrl)}"></div>
+    <div style="margin-top:12px">
       <div class="card"><div class="mut sm center">الرقم الوطني المُدخل</div><div class="big">${esc(r.raqm_watani)}</div>
         <p class="center"><b>${esc(r.ism)}</b></p>
         <p class="center sm mut">${esc(place(r))}</p><p class="center sm">رقمه: <b dir="ltr">${esc(r.numero)}</b></p>
-        <p class="mut sm center" style="margin-top:8px">قارن الرقم الوطني بالاستدعاء، وتأكد أن الصورة حقيقية وواضحة.</p></div>
+        </div>
     </div>
     <div class="dec"><button class="btn" id="ok">✔ قبول</button><button class="btn red" id="no">✖ رفض</button></div>`;
     $('#back').onclick = closeReq;
-    $('#i1').onclick = () => window.open(urls[0].signedUrl, '_blank');
     $('#ok').onclick = () => decide('approved');
-    $('#no').onclick = () => { const s = prompt('سبب الرفض (يظهر للتلميذ):', 'الصورة غير واضحة أو الرقم الوطني غير مطابق'); if (s !== null) decide('rejected', s); };
+    $('#no').onclick = () => { const s = prompt('سبب الرفض (يظهر للتلميذ):', 'البيانات غير صحيحة أو غير مطابقة'); if (s !== null) decide('rejected', s); };
     window.scrollTo(0, 0);
   } catch (e) { toast(errMsg(e), true); btn.disabled = false; }
 }

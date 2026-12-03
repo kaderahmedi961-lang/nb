@@ -133,7 +133,7 @@ begin
       'reason', case when s.status = 'rejected' then s.reject_reason end,
       'exam', s.exam, 'serie', s.serie, 'wilaya', s.wilaya, 'markaz', s.markaz,
       'section', s.section, 'numero', s.numero, 'ism', s.ism,
-      'has_photos', (s.istid3a_path is not null));
+      'has_photos', true);
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object('rank', x.rk, 'ism', x.ism, 'numero', x.numero, 'me', x.me) order by x.rk), '[]'::jsonb)
@@ -153,19 +153,10 @@ begin
     'rank', v_rank, 'total', jsonb_array_length(v_list), 'list', v_list);
 end $$;
 
--- رفع صورة الاستدعاء فقط: يُحفظ مسارها، والتلميذ يرفعها لمجلد عشوائي غير قابل للتخمين
-create or replace function public.reg_photos(p_raqm text, p_istid3a text)
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare v text := regexp_replace(coalesce(p_raqm,''), '\s', '', 'g'); s public.students%rowtype;
-begin
-  select * into s from public.students where raqm_watani = v;
-  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
-  if s.status <> 'pending' then return jsonb_build_object('ok', true, 'status', s.status); end if;
-  if p_istid3a is null or p_istid3a !~ '^requests/[a-f0-9]{16,64}/[a-z0-9._-]+$' then
-    return jsonb_build_object('ok', false, 'error', 'bad_files');
-  end if;
-  update public.students set istid3a_path = p_istid3a where id = s.id;
-  return jsonb_build_object('ok', true, 'status', 'pending');
+-- لا رفع صور: نحذف الدالة القديمة إن وُجدت
+do $$ declare r record; begin
+  for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='reg_photos'
+  loop execute 'drop function '||r.sig||' cascade'; end loop;
 end $$;
 
 -- 5) دوال المشرف -------------------------------------------------------
@@ -173,7 +164,7 @@ create or replace function public.sup_pending()
 returns jsonb language sql security definer set search_path = public as $$
   select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at), '[]'::jsonb)
   from (select id, exam, serie, wilaya, markaz, section, numero, ism, raqm_watani, created_at, istid3a_path
-        from public.students where status = 'pending' and istid3a_path is not null) x
+        from public.students where status = 'pending') x
 $$;
 
 create or replace function public.sup_decide(p_id uuid, p_status text, p_reason text default null)
